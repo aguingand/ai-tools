@@ -44,8 +44,8 @@ The first start downloads the embedding model to `%LOCALAPPDATA%\searxng_lite\mo
   "mcpServers": {
     "searxng": {
       "command": "uv",
-      "args": ["run", "--project", "C:\\Users\\you\\code\\searxng_lite",
-               "C:\\Users\\you\\code\\searxng_lite\\searxng_lite.py"],
+      "args": ["run", "--project", "C:\\Users\\you\\code\\ai-tools\\searxng_lite",
+               "C:\\Users\\you\\code\\ai-tools\\searxng_lite\\searxng_lite.py"],
       "env": { "SEARXNG_URL": "http://localhost:8888" }
     }
   }

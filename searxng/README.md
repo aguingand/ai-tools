@@ -1,6 +1,6 @@
 # SearXNG (local)
 
-A self-hosted [SearXNG](https://github.com/searxng/searxng) metasearch instance for local LLM web search. It is used by the searxng-lite MCP server (`~/code/searxng_lite`) in LM Studio.
+A self-hosted [SearXNG](https://github.com/searxng/searxng) metasearch instance for local LLM web search. It is used by the searxng-lite MCP server (`../searxng_lite`) in LM Studio.
 
 - Bound to `127.0.0.1:8888`, so only this PC can reach it.
 - JSON output enabled (required by MCP tools), safe search off, rate limiter off.
