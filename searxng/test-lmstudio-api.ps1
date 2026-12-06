@@ -21,7 +21,15 @@ Write-Host ('VRAM used: {0:N1} GB   Free RAM: {1:N1} GB' -f ($vram/1024), ((Get-
 # 2) Web search with tools
 $body = @{
   model         = $model
-  system_prompt = 'You have web access. For anything recent, use web_search, then open the best page with read_page. Answer briefly and cite the URLs you used.'
+  system_prompt = @'
+You can search the web with web_search and read pages with read_page.
+- Start with one web_search. If the snippets answer the question, answer and stop.
+- To read a page, call read_page with a short `question` describing what you need.
+- Prefer primary sources. Stop once two independent sources agree or one authoritative source answers.
+- If a page fails (403, empty), use another result. Never repeat the same search.
+- Budget for a simple fact: 1 search, 0-1 page reads. When a result says the limit is reached, answer immediately.
+Answer briefly, then cite the URLs you used.
+'@
   input         = "What open-weight model did Alibaba's Qwen team release in December 2026? Give the name, release date and license."
   integrations  = @('mcp/searxng')
 } | ConvertTo-Json
@@ -30,6 +38,7 @@ $sw.Restart()
 try {
   $r = Invoke-RestMethod http://localhost:1234/api/v1/chat -Method Post -ContentType 'application/json' -Headers $h -Body $body -TimeoutSec 280
   Write-Host ('OK in {0:N1}s' -f $sw.Elapsed.TotalSeconds) -ForegroundColor Green
+  if ($r.stats) { Write-Host ('Tokens: input {0}, output {1}, reasoning {2}' -f $r.stats.input_tokens, $r.stats.total_output_tokens, $r.stats.reasoning_output_tokens) -ForegroundColor Yellow }
   foreach ($o in $r.output) {
     switch ($o.type) {
       'tool_call' { Write-Host ('TOOL CALL: {0}  {1}' -f $o.tool, ($o.arguments | ConvertTo-Json -Compress -Depth 5)) -ForegroundColor Cyan }
