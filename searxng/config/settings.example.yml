@@ -1,0 +1,16 @@
+use_default_settings: true
+
+general:
+  instance_name: "Local SearXNG"
+
+server:
+  secret_key: "CHANGE_ME"   # generate: openssl rand -hex 32
+  limiter: false        # local use only, no rate limiting
+  image_proxy: false
+
+search:
+  safe_search: 0        # 0 = off (no filtering)
+  autocomplete: ""
+  formats:
+    - html
+    - json              # required for the MCP server / AI tools
