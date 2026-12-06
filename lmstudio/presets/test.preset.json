@@ -1,0 +1,20 @@
+{
+  "identifier": "@local:test",
+  "name": "test",
+  "changed": false,
+  "operation": {
+    "fields": [
+      {
+        "key": "llm.prediction.contextOverflowPolicy",
+        "value": "rollingWindow"
+      },
+      {
+        "key": "llm.prediction.systemPrompt",
+        "value": "test"
+      }
+    ]
+  },
+  "load": {
+    "fields": []
+  }
+}

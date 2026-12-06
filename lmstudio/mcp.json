@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "searxng": {
+      "command": "C:\\Users\\guing\\AppData\\Local\\Microsoft\\WinGet\\Packages\\astral-sh.uv_Microsoft.Winget.Source_8wekyb3d8bbwe\\uv.exe",
+      "args": [
+        "run",
+        "--project",
+        "C:\\Users\\guing\\code\\ai-tools\\searxng_lite",
+        "C:\\Users\\guing\\code\\ai-tools\\searxng_lite\\searxng_lite.py"
+      ],
+      "env": {
+        "SEARXNG_URL": "http://localhost:8888"
+      }
+    }
+  }
+}

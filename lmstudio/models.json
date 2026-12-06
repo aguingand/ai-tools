@@ -1,0 +1,50 @@
+[
+  {
+    "type": "llm",
+    "modelKey": "openuncensored_qwen4-35b-a3b-uncensored",
+    "displayName": "OpenUncensored Qwen4 35B A3B Uncensored",
+    "publisher": "bartowski",
+    "path": "bartowski/OpenUncensored_Qwen4-35B-A3B-Uncensored-GGUF/OpenUncensored_Qwen4-35B-A3B-Uncensored-IQ4_XS.gguf",
+    "sizeBytes": 33126633056,
+    "paramsString": "35B-A3B",
+    "architecture": "qwen4exp",
+    "quantization": {
+      "name": "IQ4_XS",
+      "bits": 4
+    },
+    "vision": true,
+    "trainedForToolUse": false,
+    "maxContextLength": 1048576
+  },
+  {
+    "type": "llm",
+    "modelKey": "qwen3.5-9b",
+    "displayName": "Qwen3.5 9B",
+    "publisher": "lmstudio-community",
+    "path": "lmstudio-community/Qwen3.5-9B-GGUF/Qwen3.5-9B-Q4_K_M.gguf",
+    "sizeBytes": 6548748736,
+    "paramsString": "9B",
+    "architecture": "qwen35",
+    "quantization": {
+      "name": "Q4_K_M",
+      "bits": 4
+    },
+    "vision": true,
+    "trainedForToolUse": true,
+    "maxContextLength": 262144
+  },
+  {
+    "type": "embedding",
+    "modelKey": "text-embedding-nomic-embed-text-v1.5",
+    "displayName": "Nomic Embed Text v1.5",
+    "publisher": "nomic-ai",
+    "path": "nomic-ai/nomic-embed-text-v1.5-GGUF/nomic-embed-text-v1.5.Q4_K_M.gguf",
+    "sizeBytes": 84106624,
+    "architecture": "nomic-bert",
+    "quantization": {
+      "name": "Q4_K_M",
+      "bits": 4
+    },
+    "maxContextLength": 2048
+  }
+]
