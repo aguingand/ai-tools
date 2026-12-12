@@ -9,12 +9,22 @@ $loaded = (Invoke-RestMethod http://localhost:1234/api/v0/models -Headers $h).da
 $model = if ($loaded) { $loaded.id } else { 'qwen3.5-9b' }
 Write-Host "Model: $model"
 
-# 1) Raw speed (no tools)
-$b1 = @{ model = $model; messages = @(@{ role = 'user'; content = 'Explain in about 150 words how a mixture-of-experts language model works.' }); max_tokens = 400; temperature = 0.3 } | ConvertTo-Json -Depth 5
-$sw = [Diagnostics.Stopwatch]::StartNew()
-$r1 = Invoke-RestMethod http://localhost:1234/api/v0/chat/completions -Method Post -ContentType 'application/json' -Headers $h -Body $b1 -TimeoutSec 280
-if ($r1.stats.tokens_per_second) { Write-Host ('Speed: {0:N1} tok/s, first token {1:N2}s' -f $r1.stats.tokens_per_second, $r1.stats.time_to_first_token) -ForegroundColor Yellow }
-else { Write-Host ('Approx speed: {0:N1} tok/s' -f ($r1.usage.completion_tokens / $sw.Elapsed.TotalSeconds)) -ForegroundColor Yellow }
+# 1) Raw speed (no tools): prose and code, since speculative decoding (MTP) helps code far more
+$speedTests = [ordered]@{
+  'prose' = 'Explain in about 150 words how a mixture-of-experts language model works.'
+  'code'  = 'Write a Python function that parses an Apache access log line with a regex and returns a dict. Code only, no explanation.'
+}
+foreach ($name in $speedTests.Keys) {
+  $b1 = @{ model = $model; messages = @(@{ role = 'user'; content = $speedTests[$name] }); max_tokens = 400; temperature = 0.3 } | ConvertTo-Json -Depth 5
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  $r1 = Invoke-RestMethod http://localhost:1234/api/v0/chat/completions -Method Post -ContentType 'application/json' -Headers $h -Body $b1 -TimeoutSec 280
+  if ($r1.stats.tokens_per_second) { $line = ('Speed ({0}): {1:N1} tok/s, first token {2:N2}s' -f $name, $r1.stats.tokens_per_second, $r1.stats.time_to_first_token) }
+  else { $line = ('Approx speed ({0}): {1:N1} tok/s' -f $name, ($r1.usage.completion_tokens / $sw.Elapsed.TotalSeconds)) }
+  # Speculative decoding stats, when LM Studio reports them (field names vary by version)
+  $draft = $r1.stats.PSObject.Properties | Where-Object { $_.Name -match 'draft|accept|speculative' } | ForEach-Object { "$($_.Name)=$($_.Value)" }
+  if ($draft) { $line += '   [' + ($draft -join ', ') + ']' }
+  Write-Host $line -ForegroundColor Yellow
+}
 $vram = (nvidia-smi --query-gpu=memory.used --format=csv,noheader,nounits)
 Write-Host ('VRAM used: {0:N1} GB   Free RAM: {1:N1} GB' -f ($vram/1024), ((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory/1MB))
 
