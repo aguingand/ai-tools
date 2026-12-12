@@ -9,3 +9,12 @@ services:
       - ./config:/etc/searxng:rw
     environment:
       - SEARXNG_BASE_URL=http://localhost:8888/
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: flaresolverr
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8191:8191"   # only reachable from this PC, like searxng
+    environment:
+      - LOG_LEVEL=info

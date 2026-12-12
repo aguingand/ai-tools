@@ -24,6 +24,7 @@ import ssl
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import warnings
@@ -76,6 +77,9 @@ MODELS_DIR = os.environ.get(
     "MODELS_DIR",
     os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"), "searxng_lite", "models"),
 )
+# Optional FlareSolverr (headless browser) for Cloudflare-protected pages, e.g. http://localhost:8191/v1
+FLARESOLVERR_URL = os.environ.get("FLARESOLVERR_URL", "").rstrip("/")
+FS_TIMEOUT_MS = _env_int("FLARESOLVERR_TIMEOUT_SECONDS", 60) * 1000
 
 mcp = FastMCP("searxng-lite")
 
@@ -234,13 +238,37 @@ _CACHE: "OrderedDict[str, tuple[float, str, str, str]]" = OrderedDict()
 _CACHE_LOCK = threading.Lock()
 
 
+def _flaresolverr_get(url: str) -> tuple[bytes, str, str]:
+    """Fetch a Cloudflare-protected page through FlareSolverr's headless browser.
+
+    Returns the same (raw, content-type, charset) shape as _download; the solved HTML
+    comes back in solution.response, so downstream extraction is unchanged.
+    """
+    payload = json.dumps({"cmd": "request.get", "url": url, "maxTimeout": FS_TIMEOUT_MS}).encode()
+    req = urllib.request.Request(FLARESOLVERR_URL, data=payload,
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=FS_TIMEOUT_MS / 1000 + 15, context=SSL_CONTEXT) as resp:
+        out = json.loads(resp.read())
+    sol = out.get("solution") or {}
+    if sol.get("status", 200) >= 400:
+        raise RuntimeError(f"FlareSolverr: HTTP {sol.get('status')} ({out.get('message', '')})")
+    ctype = (sol.get("headers", {}).get("content-type") or "text/html").lower()
+    return sol["response"][:MAX_DOWNLOAD].encode("utf-8"), ctype, "utf-8"
+
+
 def _download(url: str) -> tuple[bytes, str, str]:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.8"})
-    with urllib.request.urlopen(req, timeout=25, context=SSL_CONTEXT) as resp:
-        ctype = (resp.headers.get("Content-Type") or "").lower()
-        raw = resp.read(MAX_DOWNLOAD)
-        charset = resp.headers.get_content_charset() or "utf-8"
-    return raw, ctype, charset
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.8"})
+        with urllib.request.urlopen(req, timeout=25, context=SSL_CONTEXT) as resp:
+            ctype = (resp.headers.get("Content-Type") or "").lower()
+            raw = resp.read(MAX_DOWNLOAD)
+            charset = resp.headers.get_content_charset() or "utf-8"
+        return raw, ctype, charset
+    except urllib.error.HTTPError as e:
+        if FLARESOLVERR_URL and e.code in (401, 403, 503):
+            _log(f"{url} blocked ({e.code}), retrying via FlareSolverr")
+            return _flaresolverr_get(url)
+        raise
 
 
 def _pdf_text(raw: bytes) -> str:

@@ -4,6 +4,7 @@ A self-hosted [SearXNG](https://github.com/searxng/searxng) metasearch instance 
 
 - Bound to `127.0.0.1:8888`, so only this PC can reach it.
 - JSON output enabled (required by MCP tools), safe search off, rate limiter off.
+- A [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) service on `127.0.0.1:8191` solves Cloudflare challenges for searxng-lite's `read_page` (set `FLARESOLVERR_URL=http://localhost:8191/v1`). It launches a Chrome per request, so it is the RAM-hungry one; `docker compose stop flaresolverr` frees it while keeping SearXNG up.
 
 ## Setup
 
@@ -17,6 +18,12 @@ curl "http://localhost:8888/search?q=test&format=json"
 `config/settings.yml` is git-ignored because it holds the secret key.
 
 Docker only needs to run while you use web search. `docker compose stop` frees the resources, for example while gaming.
+
+Check FlareSolverr with:
+
+```powershell
+curl http://localhost:8191/health
+```
 
 ## test-lmstudio-api.ps1
 

@@ -71,9 +71,11 @@ Use the full path to `uv.exe` if uv is not on LM Studio's PATH. See [SYSTEM_PROM
 | `CACHE_SIZE` / `CACHE_TTL_SECONDS` | 32 / 1800 | Page cache |
 | `USER_AGENT` | `searxng-lite/0.2 (...)` | An honest UA; some sites (e.g. Wikipedia) throttle fake browser UAs |
 | `MODELS_DIR` | `%LOCALAPPDATA%\searxng_lite\models` | Embedding model cache |
+| `FLARESOLVERR_URL` | (empty) | FlareSolverr base URL (e.g. `http://localhost:8191/v1`); when set, pages blocked with 401/403/503 are retried through its headless browser |
+| `FLARESOLVERR_TIMEOUT_SECONDS` | 60 | Max time FlareSolverr spends solving a Cloudflare challenge |
 
 ## Notes
 
-- Some sites block non-browser clients (HTTP 403). The tool reports the error in one line and the model moves on to another result.
+- Some sites block non-browser clients (HTTP 403). With `FLARESOLVERR_URL` set, those pages are retried through FlareSolverr (run via docker compose in `../searxng`); without it, the tool reports the error in one line and the model moves on to another result. PDFs behind Cloudflare may extract poorly through this path.
 - On Windows, native libraries are loaded on the main thread before the server starts serving. Loading DLLs in a background thread while a request opens the Windows certificate store deadlocks.
 - Keep stderr quiet. Hugging Face progress bars are disabled, so an MCP client that does not drain stderr cannot block on them.

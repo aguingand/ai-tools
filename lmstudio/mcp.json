@@ -9,7 +9,8 @@
         "C:\\Users\\guing\\code\\ai-tools\\searxng_lite\\searxng_lite.py"
       ],
       "env": {
-        "SEARXNG_URL": "http://localhost:8888"
+        "SEARXNG_URL": "http://localhost:8888",
+        "FLARESOLVERR_URL": "http://localhost:8191/v1"
       }
     }
   }
