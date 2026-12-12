@@ -29,7 +29,8 @@
       "mcp/fetch:fetch",
       "mcp/searxng:web_search",
       "mcp/searxng:*",
-      "mcp/fetch:*"
+      "mcp/fetch:*",
+      "mcp/filesystem:*"
     ],
     "showChatUtilityMenuLabels": true,
     "pinnedPlugins": [],

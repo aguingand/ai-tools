@@ -12,6 +12,14 @@
         "SEARXNG_URL": "http://localhost:8888",
         "FLARESOLVERR_URL": "http://localhost:8191/v1"
       }
+    },
+    "filesystem": {
+      "command": "C:\\Program Files\\nodejs\\npx.cmd",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem@2.4.3",
+        "C:\\Users\\guing\\code\\ai-tools"
+      ]
     }
   }
 }
