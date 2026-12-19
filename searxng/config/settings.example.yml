@@ -2,6 +2,7 @@ use_default_settings: true
 
 general:
   instance_name: "Local SearXNG"
+  contact_url: "mailto:you@example.com"   # required by the Wikipedia, Wikidata and OSM engines
 
 server:
   secret_key: "CHANGE_ME"   # generate: openssl rand -hex 32
