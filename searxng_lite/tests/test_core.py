@@ -119,3 +119,21 @@ def test_reddit_is_reported_unreadable_without_spending_a_read():
     before = sl.BUDGET.used["read"]
     out = sl.read_page("https://www.reddit.com/r/x/comments/1/y/")
     assert out.startswith("Cannot read this page") and sl.BUDGET.used["read"] == before
+
+
+def test_format_reddit_thread_post_then_nested_comments():
+    def c(body, score, author="a", replies=None):
+        d = {"body": body, "score": score, "author": author,
+             "replies": {"data": {"children": replies}} if replies else ""}
+        return {"kind": "t1", "data": d}
+    listing = [
+        {"data": {"children": [{"data": {"title": "Qwen4 is fast", "subreddit": "LocalLLaMA", "score": 42,
+                                         "num_comments": 3, "selftext": "Getting 60 tok/s.", "is_self": True,
+                                         "created_utc": 1765000000}}]}},
+        {"data": {"children": [c("Same here", 10, replies=[c("On a 5080?", 2, "b")]),
+                               c("[deleted]", 1), {"kind": "more", "data": {}}]}},
+    ]
+    title, when, text = sl.format_reddit_thread(listing)
+    assert title == "Qwen4 is fast" and when
+    assert "Getting 60 tok/s." in text and "u/a (10 points): Same here" in text
+    assert "↳ u/b (2 points): On a 5080?" in text and "[deleted]" not in text

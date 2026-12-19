@@ -71,6 +71,23 @@ Use the full path to `uv.exe` if uv is not on LM Studio's PATH. See [SYSTEM_PROM
 | `CACHE_SIZE` / `CACHE_TTL_SECONDS` | 32 / 1800 | Page cache |
 | `USER_AGENT` | `searxng-lite/0.2 (...)` | An honest UA; some sites (e.g. Wikipedia) throttle fake browser UAs |
 | `MODELS_DIR` | `%LOCALAPPDATA%\searxng_lite\models` | Embedding model cache |
+| `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | unset | Credentials of an approved Reddit "script" app. When set, `read_page` reads Reddit threads through the official API. Without them, Reddit URLs are refused at once. |
+| `REDDIT_USERNAME` | unset | Your Reddit username, sent in the API user agent as Reddit requires |
+
+### Reddit
+
+Reddit blocks automated clients on www.reddit.com, old.reddit.com and `.json`, so threads can only be read through the official API. Since November 2025, new API apps need Reddit's approval under its Responsible Builder Policy:
+
+1. Request Data API access from Reddit, and once approved, create a **script** app at <https://www.reddit.com/prefs/apps>.
+2. Store the credentials as user environment variables. They never go in a config file:
+   ```powershell
+   setx REDDIT_CLIENT_ID "..."
+   setx REDDIT_CLIENT_SECRET "..."
+   setx REDDIT_USERNAME "your_reddit_name"
+   ```
+3. Restart LM Studio or opencode so they pick up the new variables.
+
+A thread comes back as the post, then comments ranked by score, with `↳` marking replies. It then goes through the same passage selection as any other page. Links to a subreddit or user page are refused: only `/comments/...` links can be read.
 | `FLARESOLVERR_URL` | (empty) | FlareSolverr base URL (e.g. `http://localhost:8191/v1`); when set, pages blocked with 401/403/503 are retried through its headless browser |
 | `FLARESOLVERR_TIMEOUT_SECONDS` | 60 | Max time FlareSolverr spends solving a Cloudflare challenge |
 

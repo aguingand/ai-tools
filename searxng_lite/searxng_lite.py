@@ -15,6 +15,7 @@ Configuration is via environment variables (see README.md).
 """
 from __future__ import annotations
 
+import base64
 import io
 import json
 import math
@@ -78,6 +79,12 @@ MODELS_DIR = os.environ.get(
     os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"), "searxng_lite", "models"),
 )
 # Optional FlareSolverr (headless browser) for Cloudflare-protected pages, e.g. http://localhost:8191/v1
+# Reddit official API (application-only OAuth). Needs an approved Reddit "script" app.
+REDDIT_CLIENT_ID = os.environ.get("REDDIT_CLIENT_ID", "")
+REDDIT_CLIENT_SECRET = os.environ.get("REDDIT_CLIENT_SECRET", "")
+REDDIT_USERNAME = os.environ.get("REDDIT_USERNAME", "")          # Reddit asks for "(by /u/name)" in the UA
+REDDIT_ENABLED = bool(REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET)
+REDDIT_UA = f"windows:searxng-lite:0.3 (by /u/{REDDIT_USERNAME or 'unknown'})"
 FLARESOLVERR_URL = os.environ.get("FLARESOLVERR_URL", "").rstrip("/")
 FS_TIMEOUT_MS = _env_int("FLARESOLVERR_TIMEOUT_SECONDS", 60) * 1000
 
@@ -148,6 +155,8 @@ _UNREADABLE = {                                   # sites that block automated r
 def unreadable_reason(url: str) -> str | None:
     host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
     for site, reason in _UNREADABLE.items():
+        if site == "reddit.com" and REDDIT_ENABLED:
+            continue
         if host == site or host.endswith("." + site):
             return reason
     return None
@@ -332,6 +341,72 @@ def extract_html(html: str, url: str) -> tuple[str, str, str]:
     return title, when, strip_noise(text)
 
 
+# --------------------------------------------------------------------------- reddit (official API)
+
+_REDDIT_TOKEN: dict = {"value": "", "expires": 0.0}
+_REDDIT_LOCK = threading.Lock()
+_REDDIT_POST_RE = re.compile(r"/comments/([a-z0-9]+)", re.I)
+
+
+def _reddit_token() -> str:
+    with _REDDIT_LOCK:
+        if _REDDIT_TOKEN["value"] and time.time() < _REDDIT_TOKEN["expires"] - 60:
+            return _REDDIT_TOKEN["value"]
+        auth = base64.b64encode(f"{REDDIT_CLIENT_ID}:{REDDIT_CLIENT_SECRET}".encode()).decode()
+        req = urllib.request.Request(
+            "https://www.reddit.com/api/v1/access_token",
+            data=urllib.parse.urlencode({"grant_type": "client_credentials"}).encode(),
+            headers={"Authorization": f"Basic {auth}", "User-Agent": REDDIT_UA})
+        with urllib.request.urlopen(req, timeout=20, context=SSL_CONTEXT) as resp:
+            data = json.load(resp)
+        if "access_token" not in data:
+            raise ValueError(f"Reddit auth failed: {data.get('error', data)}")
+        _REDDIT_TOKEN.update(value=data["access_token"], expires=time.time() + float(data.get("expires_in", 3600)))
+        return _REDDIT_TOKEN["value"]
+
+
+def format_reddit_thread(listing: list) -> tuple[str, str, str]:
+    """Turn a /comments/<id> API response into (title, date, markdown): post, then comments by score."""
+    post = listing[0]["data"]["children"][0]["data"]
+    when = date.fromtimestamp(post.get("created_utc", 0)).isoformat() if post.get("created_utc") else ""
+    lines = [f"r/{post.get('subreddit', '')} · {post.get('score', 0)} points · {post.get('num_comments', 0)} comments"]
+    if post.get("selftext"):
+        lines.append(post["selftext"].strip())
+    elif post.get("url") and not post.get("is_self"):
+        lines.append(f"Link: {post['url']}")
+    lines.append("## Comments")
+
+    def walk(children: list, depth: int) -> None:
+        for c in children:
+            d = c.get("data", {})
+            body = (d.get("body") or "").strip()
+            if c.get("kind") != "t1" or body in ("", "[deleted]", "[removed]"):
+                continue
+            prefix = "↳ " * depth
+            lines.append(f"{prefix}u/{d.get('author', '?')} ({d.get('score', 0)} points): {body}")
+            replies = d.get("replies")
+            if isinstance(replies, dict):
+                walk(replies["data"]["children"], depth + 1)
+
+    walk(listing[1]["data"]["children"], 0)
+    return post.get("title", ""), when, "\n\n".join(lines)
+
+
+def reddit_thread(url: str) -> tuple[str, str, str]:
+    m = _REDDIT_POST_RE.search(urllib.parse.urlsplit(url).path)
+    if not m:
+        raise ValueError("only Reddit thread links (/comments/...) can be read")
+    api = f"https://oauth.reddit.com/comments/{m.group(1)}?limit=200&depth=5&sort=top&raw_json=1"
+    req = urllib.request.Request(api, headers={"Authorization": f"Bearer {_reddit_token()}", "User-Agent": REDDIT_UA})
+    with urllib.request.urlopen(req, timeout=25, context=SSL_CONTEXT) as resp:
+        return format_reddit_thread(json.load(resp))
+
+
+def _is_reddit(url: str) -> bool:
+    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    return host == "reddit.com" or host.endswith(".reddit.com")
+
+
 def get_page(url: str) -> tuple[str, str, str]:
     """Download + extract a page, with an LRU cache (re-reading with a new question is free)."""
     now = time.time()
@@ -340,8 +415,14 @@ def get_page(url: str) -> tuple[str, str, str]:
         if hit and now - hit[0] < CACHE_TTL:
             _CACHE.move_to_end(url)
             return hit[1], hit[2], hit[3]
-    raw, ctype, charset = _download(url)
-    if "pdf" in ctype or raw[:5] == b"%PDF-":
+    if REDDIT_ENABLED and _is_reddit(url):
+        title, when, text = reddit_thread(url)
+        raw, ctype = b"", "reddit"
+    else:
+        raw, ctype, charset = _download(url)
+    if ctype == "reddit":
+        pass
+    elif "pdf" in ctype or raw[:5] == b"%PDF-":
         title, when, text = "", "", _pdf_text(raw)
     elif ctype and not any(t in ctype for t in ("html", "xml", "text")):
         raise ValueError(f"unsupported content type: {ctype}")
