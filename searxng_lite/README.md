@@ -74,6 +74,12 @@ Use the full path to `uv.exe` if uv is not on LM Studio's PATH. See [SYSTEM_PROM
 | `FLARESOLVERR_URL` | (empty) | FlareSolverr base URL (e.g. `http://localhost:8191/v1`); when set, pages blocked with 401/403/503 are retried through its headless browser |
 | `FLARESOLVERR_TIMEOUT_SECONDS` | 60 | Max time FlareSolverr spends solving a Cloudflare challenge |
 
+### Reddit
+
+Reddit blocks automated clients on every direct route (www.reddit.com answers 403; old.reddit and `.json` return a login wall, even through FlareSolverr), so threads are read through [PullPush](https://api.pullpush.io), a community-run archive of Reddit. No API credentials are needed. Only thread links (`/comments/<id>`) can be read; subreddit and user pages are refused at once.
+
+A thread comes back as the post, then comments rebuilt into reply trees with `↳` marking depth and each level sorted by score; deleted comments are skipped but their replies kept. It then goes through the same passage selection as any other page. Caveats: PullPush is community-run and can be slow or briefly down (the tool retries once), at most 100 comments per thread are fetched, and very new posts may be missing while the archive catches up.
+
 ## Notes
 
 - Some sites block non-browser clients (HTTP 403). With `FLARESOLVERR_URL` set, those pages are retried through FlareSolverr (run via docker compose in `../searxng`); without it, the tool reports the error in one line and the model moves on to another result. PDFs behind Cloudflare may extract poorly through this path.

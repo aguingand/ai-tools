@@ -112,10 +112,55 @@ def test_budget_refusal_says_not_a_quota_and_do_not_retry():
     assert "not a SearXNG" in msg and "Do not call" in msg
 
 
-def test_reddit_is_reported_unreadable_without_spending_a_read():
-    assert sl.unreadable_reason("https://www.reddit.com/r/LocalLLaMA/comments/abc/x/")
-    assert sl.unreadable_reason("https://old.reddit.com/r/x/")
+def test_reddit_thread_links_are_readable_other_pages_are_not():
+    assert sl.unreadable_reason("https://www.reddit.com/r/LocalLLaMA/comments/abc/x/") is None
+    assert sl.unreadable_reason("https://old.reddit.com/r/x/comments/1/y/") is None
+    assert sl.unreadable_reason("https://www.reddit.com/r/x/")          # subreddit page: refused
     assert sl.unreadable_reason("https://notreddit.com/x") is None
     before = sl.BUDGET.used["read"]
-    out = sl.read_page("https://www.reddit.com/r/x/comments/1/y/")
+    out = sl.read_page("https://www.reddit.com/r/x/")
     assert out.startswith("Cannot read this page") and sl.BUDGET.used["read"] == before
+
+
+def test_format_reddit_thread_nests_promotes_and_notes_truncation():
+    post = {"id": "abc", "title": "Qwen4 is fast", "subreddit": "LocalLLaMA", "score": "42",
+            "num_comments": "7", "selftext": "Getting 60 tok/s.", "is_self": "True",
+            "created_utc": "1765000000.0"}
+    comments = [
+        {"id": "c1", "parent_id": "t3_abc", "author": "a", "score": "10", "body": "Same here"},
+        {"id": "c2", "parent_id": "t1_c1", "author": "b", "score": "2", "body": "On a 5080?"},
+        {"id": "c3", "parent_id": "t1_c1", "author": "c", "score": "9", "body": "[deleted]"},
+        {"id": "c4", "parent_id": "t1_c3", "author": "d", "score": "1", "body": "which 5080?"},
+        {"id": "c5", "parent_id": "t1_missing", "author": "e", "score": "0", "body": "orphan"},
+    ]
+    title, when, text = sl.format_reddit_thread(post, comments)
+    assert title == "Qwen4 is fast" and when
+    assert "r/LocalLLaMA · 42 points · 7 comments (top 5 shown)" in text
+    assert "Getting 60 tok/s." in text
+    # top level sorted by score: c1 (10) before the orphan c5 (0); replies nested under their parent
+    assert text.index("u/a (10 points): Same here") < text.index("u/e (0 points): orphan")
+    assert "↳ u/b (2 points): On a 5080?" in text
+    # deleted comment dropped, its reply promoted to the same depth as its siblings
+    assert "[deleted]" not in text and "↳ u/d (1 points): which 5080?" in text
+
+
+def test_format_reddit_thread_link_post():
+    post = {"id": "abc", "title": "T", "subreddit": "x", "score": 1, "num_comments": 0,
+            "selftext": "", "is_self": False, "url": "https://ex.com/a", "created_utc": ""}
+    title, when, text = sl.format_reddit_thread(post, [])
+    assert title == "T" and when == ""
+    assert "Link: https://ex.com/a" in text
+
+
+def test_read_page_reads_reddit_threads_through_pullpush(monkeypatch):
+    def fake(path, params):
+        if path.endswith("submission/"):
+            return [{"id": "abc", "title": "Qwen4 is fast", "subreddit": "LocalLLaMA", "score": "42",
+                     "num_comments": "1", "selftext": "Getting 60 tok/s.", "is_self": "True",
+                     "created_utc": "1765000000.0"}]
+        assert params["link_id"] == "abc" and params["size"] == 100
+        return [{"id": "c1", "parent_id": "t3_abc", "author": "a", "score": "3", "body": "Same here"}]
+
+    monkeypatch.setattr(sl, "_pullpush_get", fake)
+    out = sl.read_page("https://www.reddit.com/r/x/comments/abc/y/")
+    assert "# Qwen4 is fast" in out and "u/a (3 points): Same here" in out

@@ -140,16 +140,19 @@ BUDGET = Budget(MAX_SEARCHES, MAX_READS, BUDGET_IDLE_RESET, BUDGET_ENFORCE)
 _TRACKING = re.compile(r"^(utm_|fbclid$|gclid$|mc_|ref$|ref_src$|igshid$)")
 
 
-_UNREADABLE = {                                   # sites that block automated reading on every route
-    "reddit.com": "Reddit blocks automated clients (the site needs JavaScript; old.reddit and .json return 403)",
-}
+_REDDIT_POST_RE = re.compile(r"/comments/([a-z0-9]+)", re.I)
+
+
+def _is_reddit(url: str) -> bool:
+    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    return host == "reddit.com" or host.endswith(".reddit.com")
 
 
 def unreadable_reason(url: str) -> str | None:
-    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
-    for site, reason in _UNREADABLE.items():
-        if host == site or host.endswith("." + site):
-            return reason
+    if _is_reddit(url):
+        # Threads are read through the PullPush archive; subreddit/user pages have no route.
+        if not _REDDIT_POST_RE.search(urllib.parse.urlsplit(url).path):
+            return "Reddit blocks automated clients; only thread links (/comments/<id>) can be read"
     return None
 
 
@@ -332,6 +335,86 @@ def extract_html(html: str, url: str) -> tuple[str, str, str]:
     return title, when, strip_noise(text)
 
 
+# --------------------------------------------------------------------------- reddit (PullPush archive)
+
+_PULLPUSH = "https://api.pullpush.io"
+
+
+def _pullpush_get(path: str, params: dict) -> list[dict]:
+    """Query the PullPush archive of Reddit. Community-run and slow at times, so retry once."""
+    url = f"{_PULLPUSH}{path}?{urllib.parse.urlencode(params)}"
+    for attempt in (1, 2):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+            with urllib.request.urlopen(req, timeout=30, context=SSL_CONTEXT) as resp:
+                return json.load(resp).get("data", [])
+        except Exception as e:  # noqa: BLE001 - flaky host: one retry before giving up
+            if attempt == 2:
+                raise
+            _log(f"PullPush {path} failed ({e}), retrying")
+
+
+def _as_int(value) -> int:
+    """PullPush returns numbers as strings ('90'); tolerate real ints too."""
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def format_reddit_thread(post: dict, comments: list[dict]) -> tuple[str, str, str]:
+    """Turn a PullPush submission and its flat comment list into (title, date, markdown).
+
+    Comments are rebuilt into reply trees from parent_id ("t3_<post>" for top-level, "t1_<id>"
+    for replies), each level sorted by score. Deleted comments are skipped but their replies
+    are promoted; orphans whose ancestor is missing appear at the top level.
+    """
+    pid = str(post.get("id") or "")
+    points, total = _as_int(post.get("score")), _as_int(post.get("num_comments"))
+    header = f"r/{post.get('subreddit', '')} · {points} points · {total} comments"
+    if len(comments) < total:
+        header += f" (top {len(comments)} shown)"
+    when = date.fromtimestamp(_as_int(post.get("created_utc"))).isoformat() if post.get("created_utc") else ""
+    lines = [header]
+    if post.get("selftext"):
+        lines.append(str(post["selftext"]).strip())
+    elif str(post.get("is_self")).lower() not in ("true", "1") and post.get("url"):
+        lines.append(f"Link: {post['url']}")
+    lines.append("## Comments")
+
+    kids: dict[str, list[dict]] = {}
+    known = {str(c.get("id")) for c in comments} | {pid}
+    for c in comments:
+        parent = str(c.get("parent_id") or "")
+        if not parent.startswith(("t1_", "t3_")) or parent[3:] not in known:
+            parent = f"t3_{pid}"                      # unknown ancestor: show at the top level
+        kids.setdefault(parent, []).append(c)
+
+    def walk(parent_key: str, depth: int) -> None:
+        for c in sorted(kids.get(parent_key, []), key=lambda x: _as_int(x.get("score")), reverse=True):
+            body = " ".join((c.get("body") or "").split())
+            if body not in ("", "[deleted]", "[removed]"):
+                lines.append(f"{'↳ ' * depth}u/{c.get('author', '?')} ({_as_int(c.get('score'))} points): {body}")
+                walk(f"t1_{c.get('id')}", depth + 1)
+            else:                                     # keep the replies, drop the comment itself
+                walk(f"t1_{c.get('id')}", depth)
+
+    walk(f"t3_{pid}", 0)
+    return str(post.get("title") or ""), when, "\n\n".join(lines)
+
+
+def reddit_thread(url: str) -> tuple[str, str, str]:
+    m = _REDDIT_POST_RE.search(urllib.parse.urlsplit(url).path)
+    if not m:
+        raise ValueError("only Reddit thread links (/comments/...) can be read")
+    pid = m.group(1)
+    posts = _pullpush_get("/reddit/search/submission/", {"ids": pid})
+    if not posts:
+        raise ValueError(f"thread {pid} is not in the PullPush archive (it may be too new)")
+    comments = _pullpush_get("/reddit/search/comment/", {"link_id": pid, "size": 100})
+    return format_reddit_thread(posts[0], comments)
+
+
 def get_page(url: str) -> tuple[str, str, str]:
     """Download + extract a page, with an LRU cache (re-reading with a new question is free)."""
     now = time.time()
@@ -340,8 +423,14 @@ def get_page(url: str) -> tuple[str, str, str]:
         if hit and now - hit[0] < CACHE_TTL:
             _CACHE.move_to_end(url)
             return hit[1], hit[2], hit[3]
-    raw, ctype, charset = _download(url)
-    if "pdf" in ctype or raw[:5] == b"%PDF-":
+    if _is_reddit(url):
+        title, when, text = reddit_thread(url)
+        raw, ctype = b"", "reddit"
+    else:
+        raw, ctype, charset = _download(url)
+    if ctype == "reddit":
+        pass                                          # already formatted above; cached like any page
+    elif "pdf" in ctype or raw[:5] == b"%PDF-":
         title, when, text = "", "", _pdf_text(raw)
     elif ctype and not any(t in ctype for t in ("html", "xml", "text")):
         raise ValueError(f"unsupported content type: {ctype}")
