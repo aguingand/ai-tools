@@ -73,6 +73,8 @@ Use the full path to `uv.exe` if uv is not on LM Studio's PATH. See [SYSTEM_PROM
 | `MODELS_DIR` | `%LOCALAPPDATA%\searxng_lite\models` | Embedding model cache |
 | `REDDIT_CLIENT_ID` / `REDDIT_CLIENT_SECRET` | unset | Credentials of an approved Reddit "script" app. When set, `read_page` reads Reddit threads through the official API. Without them, Reddit URLs are refused at once. |
 | `REDDIT_USERNAME` | unset | Your Reddit username, sent in the API user agent as Reddit requires |
+| `FLARESOLVERR_URL` | (empty) | FlareSolverr base URL (e.g. `http://localhost:8191/v1`); when set, pages blocked with 401/403/503 are retried through its headless browser |
+| `FLARESOLVERR_TIMEOUT_SECONDS` | 60 | Max time FlareSolverr spends solving a Cloudflare challenge |
 
 ### Reddit
 
@@ -88,8 +90,6 @@ Reddit blocks automated clients on www.reddit.com, old.reddit.com and `.json`, s
 3. Restart LM Studio or opencode so they pick up the new variables.
 
 A thread comes back as the post, then comments ranked by score, with `↳` marking replies. It then goes through the same passage selection as any other page. Links to a subreddit or user page are refused: only `/comments/...` links can be read.
-| `FLARESOLVERR_URL` | (empty) | FlareSolverr base URL (e.g. `http://localhost:8191/v1`); when set, pages blocked with 401/403/503 are retried through its headless browser |
-| `FLARESOLVERR_TIMEOUT_SECONDS` | 60 | Max time FlareSolverr spends solving a Cloudflare challenge |
 
 ## Notes
 
