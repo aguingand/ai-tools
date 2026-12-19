@@ -99,3 +99,23 @@ def test_rrf_rewards_agreement():
 def test_strip_noise_removes_citation_markers():
     raw = r"Works well in practice.<sup>\[29\]</sup> Also [12] here[citation needed]."
     assert sl.strip_noise(raw) == "Works well in practice. Also  here."
+
+
+def test_budget_report_only_mode_shows_counts_without_limits():
+    b = sl.Budget(max_searches=1, max_reads=1, idle_reset=600, enforce=False, clock=lambda: 0.0)
+    assert b.use("search") and b.use("search")      # never refuses
+    assert "searches 2 ·" in b.line() and "limit" not in b.line() and "/1" not in b.line()
+
+
+def test_budget_refusal_says_not_a_quota_and_do_not_retry():
+    msg = sl.BUDGET_REFUSAL
+    assert "not a SearXNG" in msg and "Do not call" in msg
+
+
+def test_reddit_is_reported_unreadable_without_spending_a_read():
+    assert sl.unreadable_reason("https://www.reddit.com/r/LocalLLaMA/comments/abc/x/")
+    assert sl.unreadable_reason("https://old.reddit.com/r/x/")
+    assert sl.unreadable_reason("https://notreddit.com/x") is None
+    before = sl.BUDGET.used["read"]
+    out = sl.read_page("https://www.reddit.com/r/x/comments/1/y/")
+    assert out.startswith("Cannot read this page") and sl.BUDGET.used["read"] == before

@@ -90,6 +90,15 @@ def _log(msg: str) -> None:
 
 # --------------------------------------------------------------------------- budget
 
+BUDGET_REFUSAL = ("Tool budget used up: this is a limit of this tool, not a SearXNG, quota or network error. "
+                  "Do not call web_search or read_page again, and do not fetch pages another way: "
+                  "answer now with what you have, and say what you could not verify.")
+
+
+def budget_refusal() -> str:
+    return f"{BUDGET_REFUSAL} {BUDGET.line()}"
+
+
 class Budget:
     """Per-session call counters. A 'session' ends after BUDGET_IDLE_RESET idle seconds."""
 
@@ -115,6 +124,8 @@ class Budget:
 
     def line(self) -> str:
         s, r = self.used["search"], self.used["read"]
+        if not self.enforce:                       # report-only mode: counts, no limits
+            return f"[{date.today().isoformat()} · searches {s} · page reads {r}]"
         text = f"[{date.today().isoformat()} · searches {s}/{self.max['search']} · page reads {r}/{self.max['read']}"
         if s >= self.max["search"] or r >= self.max["read"]:
             text += " · limit reached: answer now with what you have"
@@ -127,6 +138,19 @@ BUDGET = Budget(MAX_SEARCHES, MAX_READS, BUDGET_IDLE_RESET, BUDGET_ENFORCE)
 # --------------------------------------------------------------------------- search
 
 _TRACKING = re.compile(r"^(utm_|fbclid$|gclid$|mc_|ref$|ref_src$|igshid$)")
+
+
+_UNREADABLE = {                                   # sites that block automated reading on every route
+    "reddit.com": "Reddit blocks automated clients (the site needs JavaScript; old.reddit and .json return 403)",
+}
+
+
+def unreadable_reason(url: str) -> str | None:
+    host = (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
+    for site, reason in _UNREADABLE.items():
+        if host == site or host.endswith("." + site):
+            return reason
+    return None
 
 
 def clean_url(url: str) -> str:
@@ -205,7 +229,7 @@ def web_search(query: str, max_results: int = RESULTS_DEFAULT, time_range: str |
         categories: Optional SearXNG category: "general", "news", "it", "science".
     """
     if not BUDGET.use("search"):
-        return f"Search limit reached for this question. {BUDGET.line()}"
+        return budget_refusal()
     n = max(1, min(int(max_results), RESULTS_MAX))
     params = {"q": query, "format": "json"}
     if time_range in ("day", "week", "month", "year"):
@@ -533,8 +557,11 @@ def read_page(url: str, question: str | None = None, max_chars: int = PAGE_CHARS
     """
     if not url.startswith(("http://", "https://")):
         return "Invalid URL: must start with http:// or https://"
+    if reason := unreadable_reason(url):            # answer instantly, without spending a page read
+        return (f"Cannot read this page: {reason}. Use the search snippet for it, or read another source. "
+                f"{BUDGET.line()}")
     if not BUDGET.use("read"):
-        return f"Page-read limit reached for this question. {BUDGET.line()}"
+        return budget_refusal()
     max_chars = max(500, min(int(max_chars), PAGE_CHARS_MAX))
     start = max(0, int(start))
     try:
